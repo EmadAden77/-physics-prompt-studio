@@ -5,7 +5,7 @@ import {generateImagePrompt,buildUltraShortPrompt,validateRealism,REALISM_KEYWOR
 
 test('background uses coherent depth, occlusion and one camera viewpoint without adding people',()=>{
   const text=backgroundSurfaceGuidance({hasPeople:false});
-  assert.match(text,/perspective-consistent scales/);
+  assert.match(text,/scales consistent with camera perspective/);
   assert.match(text,/do not introduce background people/);
   assert.doesNotMatch(text,/different everyday garments/);
   assert.match(backgroundSurfaceGuidance({hasPeople:true}),/independently occupied and unposed/);

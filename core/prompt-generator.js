@@ -1,3 +1,4 @@
+import { backgroundSurfaceGuidance, textileSurfaceGuidance, unretouchedFaceGuidance, COMPACT_SURFACE_CUES, COSMETIC_BANNED_TERMS } from './surface-realism.js';
 import { classifyPhysicalLight, physicalLightingGuidance, candidCaptureGuidance, compactLightingCue } from './photographic-realism.js';
 import { JACKET_OPTIONS, getJacketPrompt, resolveJacketBaseClothing } from './clothing-config.js';
 import { buildRealismPacket, renderRealismGuidance, BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR, detectBackgroundPeople, enforceBackgroundRealism, validateRealism as validateBackgroundRealism } from './realistic-image-generator.js';
@@ -331,7 +332,7 @@ export function validateRealism(prompt){
   const errors=[], warnings=[];
   const lower=String(prompt||'').toLowerCase();
   const positiveScope=lower.replace(/\[negative constraints\][\s\S]*?(?=\n\n\[[^\]]+\]|$)/g,'');
-  const banned=['perfect skin','flawless skin','smooth skin','airbrushed skin','beauty filter','porcelain skin','waxy skin','perfectly symmetric face','perfect symmetry','8k hyperdetailed','ultra hd','masterpiece','studio lighting','perfectly centered composition','dslr bokeh','telephoto compression'];
+  const banned=[...COSMETIC_BANNED_TERMS,'perfect skin','flawless skin','smooth skin','airbrushed skin','beauty filter','porcelain skin','waxy skin','perfectly symmetric face','perfect symmetry','8k hyperdetailed','ultra hd','masterpiece','studio lighting','perfectly centered composition','dslr bokeh','telephoto compression'];
   const required=[['chromatic aberration','error'],['visible skin pores','error'],['corneal reflections','error'],['stray hairs','error'],['sensor noise','warning'],['contact shadow','warning'],['vignetting','warning']];
   try { validateBackgroundRealism(prompt); }
   catch (error) { errors.push({code:'BANNED_BACKGROUND',message:error.message,severity:'error'}); }
@@ -395,13 +396,14 @@ export function buildUltraShortPrompt(input = {}) {
   const hasPeople = detectBackgroundPeople(sections);
   const original = Object.values(sections).map(clean).filter(Boolean).join(', ');
   validateBackgroundRealism(original);
+  for (const term of COSMETIC_BANNED_TERMS) if (hasPositiveUse(original,term)) throw new Error(`Realism validation failed: positive cosmetic instruction ${term}`);
   const realistic = enforceBackgroundRealism(sections);
   // Mandatory background clauses are reserved below, not duplicated in the scene budget.
   const scene = clean(realistic.SCENE).replace(BACKGROUND_CASUAL_CLOTHING, '').replace(CANDID_BACKGROUND_BEHAVIOR, '').replace(/(?:,\s*)+$/, '');
   const required = requiredRealism(hasPeople, input.captureType);
   const jacketPrompt = getJacketPrompt(input.jacketId, input.isWearingJacket !== false, input.canHoldJacket !== false);
   if (jacketPrompt) required.push(jacketPrompt);
-  required.push(compactLightingCue(sections.LIGHTING_ATMOSPHERE));
+  required.push(compactLightingCue(sections.LIGHTING_ATMOSPHERE), ...COMPACT_SURFACE_CUES);
   if (!hasPeople && (input.hasBackgroundPeople === false || input.backgroundActivity === 'quiet')) required.push('no background people');
   const lightProfile = classifyPhysicalLight(sections.LIGHTING_ATMOSPHERE);
   const lightDetail = ['screen-only','flash-only'].includes(lightProfile) ? '' : sections.LIGHTING_ATMOSPHERE;
@@ -517,7 +519,7 @@ export function generateImagePrompt(input={}){
   packet.accessories.device=captureDeviceRule(scene.capture);
   const guidance=renderRealismGuidance(packet);
   const hasBackgroundPeople=packet.background.elements.some((item)=>/background people/i.test(item));
-  const backgroundText=hasBackgroundPeople ? `${guidance.background}\n${BACKGROUND_HUMAN_INTEGRITY_RULE}` : guidance.background;
+  const backgroundText=[guidance.background, hasBackgroundPeople ? BACKGROUND_HUMAN_INTEGRITY_RULE : '', backgroundSurfaceGuidance({hasPeople:hasBackgroundPeople,captureType:scene.capture})].filter(Boolean).join('\n');
   const actionText=guidance.action.replace(/\s+The subject must look occupied by a real moment, not frozen into a generic pose\.$/,'');
   const productText=/^No product is featured\./i.test(guidance.product) ? 'No product is featured.' : guidance.product;
   const captureLower=scene.capture.toLowerCase();
@@ -605,11 +607,11 @@ export function generateImagePrompt(input={}){
   const sections=[
     section('GOAL',`Generate ONE highly photorealistic ${ratio.prompt} image. ${description?`User scene intent: ${description}. `:''}The result must look like a genuine smartphone photograph rather than advertising, polished commercial photography, CGI or AI-stylized imagery.`),
     section('ACTION-DRIVEN AUTHENTICITY',actionText), section('CAPTURE TYPE LOCK — CRITICAL',captureRules(scene)),
-    section('IDENTITY / SUBJECT',`${identityRules(identity,hair)} ${identity ? REFERENCE_EXPRESSION_RULE : ''} Expression: ${expression.prompt}. ${packet.subject.face}`),
+    section('IDENTITY / SUBJECT',`${identityRules(identity,hair)} ${identity ? REFERENCE_EXPRESSION_RULE : ''} Expression: ${expression.prompt}. ${packet.subject.face} ${unretouchedFaceGuidance(identity)}`),
     section('SCENE',sceneText),
     section('SAUDI CULTURAL DRESS',saudi?`${SAUDI_CULTURAL_DRESS_LOCK} Background men may also wear ordinary casual shirts and trousers; do not force everyone into matching outfits. ${SAUDI_SIGNAGE_RULE}`:'Not applicable: the selected scene is outside Saudi context.'),
     section('OBSERVABLE BACKGROUND ELEMENTS',backgroundText),
-    section('CLOTHING',jacketClothing),
+    section('CLOTHING',`${jacketClothing}\n${textileSurfaceGuidance(clothing,{jacketId,jacketPlacement:jacketId ? (isWearingJacket ? 'worn' : canHoldJacket ? 'held' : 'set_aside') : 'none'})}`),
     section('CONTEXTUAL ACCESSORIES',guidance.accessories), section('POSE & BODY MECHANICS',poseBody),
     section('CAMERA GEOMETRY',geometryRules(scene,camera,effectiveFraming,cameraGeometryText,input.cameraDistance,hasExplicitFraming)), section('PHYSICAL LIGHTING',lightingRules(lighting,input.lightingNotes,realism.value)),
     section('MIRROR RULES',mirrorSection), section('PRODUCT INTEGRATION',productText),
@@ -627,6 +629,8 @@ export function generateImagePrompt(input={}){
   validation.warnings.push(...contextual.warnings);
   const contextWarnings=[...contextual.warnings];
   if(clothingWarning) contextWarnings.push(clothingWarning.warning);
+  const cosmeticErrors=realismCheck.errors.filter(error=>error.code==='BANNED_TERM' && COSMETIC_BANNED_TERMS.some(term=>error.message.includes('"'+term+'"')));
+  if(realism.value!=='strict' && cosmeticErrors.length){ validation.errors.push(...cosmeticErrors.map(e=>`[REALISM] ${e.message}`)); validation.valid=false; }
   if(realism.value==='strict'&&!realismCheck.valid){ validation.errors.push(...realismCheck.errors.map((e)=>`[REALISM] ${e.message}`)); validation.valid=false; }
   const result = {
     schema_version:'2.3.0',mode:'auto_generate',prompt,sections,realism_packet:packet,

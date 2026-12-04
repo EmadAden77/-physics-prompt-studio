@@ -69,3 +69,51 @@ test('quiet full and short modes do not introduce people', () => {
   assert.match(short, /no background people/);
   assert.doesNotMatch(short, /mismatched casual clothes/);
 });
+
+test('jacket option: wearing the black puffer', () => {
+  const prompt = buildUltraShortPrompt({identitySubject:'young man taking a selfie',scene:'quiet room',jacketId:'black_puffer',isWearingJacket:true});
+  assert.match(prompt,/wearing short black puffer jacket/i);
+  assert.match(prompt,/stand collar, snap button front, horizontal quilted stitching, side pockets/i);
+  assert.doesNotMatch(prompt,/holding short black puffer jacket/i);
+});
+
+test('jacket option: not wearing the jacket (holding it)', () => {
+  const prompt = buildUltraShortPrompt({identitySubject:'young man taking a selfie',scene:'quiet room',jacketId:'tan_vest',isWearingJacket:false});
+  assert.match(prompt,/not wearing a jacket/i);
+  assert.match(prompt,/holding tan quilted suede vest/i);
+  assert.match(prompt,/diamond stitching on chest, horizontal stitching on lower body/i);
+});
+
+test('ultra-short mode reserves the complete jacket and background realism even with very long input', () => {
+  const prompt = buildUltraShortPrompt({...input,identitySubject:'detail '.repeat(400),jacketId:'long_black_coat',isWearingJacket:true});
+  assertShort(prompt);
+  assert.match(prompt,/wearing long black puffer coat with hood, full zip and snap closure, side zip pockets/i);
+});
+
+test('full prompt keeps 23 sections and the selected jacket, with matching compact mode', () => {
+  const config={sceneType:'cafe_selfie',location:'busy coffee shop',clothing:'dark navy Saudi thobe',jacketId:'black_puffer'};
+  const full=generateImagePrompt(config);
+  assert.equal(full.sections.length,23);
+  assert.equal(full.validation.valid,true);
+  assert.match(full.sections.find(s=>s.startsWith('[CLOTHING]')),/dark navy Saudi thobe.*wearing short black puffer jacket/s);
+  assert.equal(full.config.jacket_placement,'worn');
+  const short=generateImagePrompt({...config,mode:'ultra-short'});
+  assertShort(short.prompt);
+  assert.match(short.prompt,/wearing short black puffer jacket/);
+});
+
+test('jacket holding respects the existing hand budget and phone-only poses', () => {
+  const config={sceneType:'bedroom_selfie',poseValue:'bedroom-phone-only',jacketId:'tan_vest',isWearingJacket:false};
+  const full=generateImagePrompt(config);
+  assert.equal(full.config.jacket_placement,'set_aside');
+  assert.match(full.prompt,/not wearing a jacket, inner layers visible/);
+  assert.doesNotMatch(full.prompt,/holding tan quilted suede vest/);
+  const short=generateImagePrompt({...config,mode:'ultra-short'});
+  assert.match(short.prompt,/set aside off-frame/);
+  assert.ok(words(short.prompt)<=80);
+});
+
+test('unknown or absent jacket does not alter the prompt', () => {
+  assert.equal(buildUltraShortPrompt({...input,jacketId:'toString'}),buildUltraShortPrompt(input));
+  assert.equal(generateImagePrompt({seed:42,jacketId:'unknown'}).prompt,generateImagePrompt({seed:42}).prompt);
+});

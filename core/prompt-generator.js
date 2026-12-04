@@ -1,3 +1,4 @@
+import { JACKET_OPTIONS, getJacketPrompt, resolveJacketBaseClothing } from './clothing-config.js';
 import { buildRealismPacket, renderRealismGuidance, BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR, detectBackgroundPeople, enforceBackgroundRealism, validateRealism as validateBackgroundRealism } from './realistic-image-generator.js';
 import { baseSceneTypeFor, sceneMeta } from './scene-type-expansion.js';
 import { clothingSceneCoherence, resolveContextAwareConstraints, getPoseCameraHint, BEDROOM_THIRD_PERSON_POSES } from './scene-compatibility.js';
@@ -397,6 +398,8 @@ export function buildUltraShortPrompt(input = {}) {
   // Mandatory background clauses are reserved below, not duplicated in the scene budget.
   const scene = clean(realistic.SCENE).replace(BACKGROUND_CASUAL_CLOTHING, '').replace(CANDID_BACKGROUND_BEHAVIOR, '').replace(/(?:,\s*)+$/, '');
   const required = requiredRealism(hasPeople, input.captureType);
+  const jacketPrompt = getJacketPrompt(input.jacketId, input.isWearingJacket !== false, input.canHoldJacket !== false);
+  if (jacketPrompt) required.push(jacketPrompt);
   if (!hasPeople && (input.hasBackgroundPeople === false || input.backgroundActivity === 'quiet')) required.push('no background people');
   const parts = [sections.IDENTITY_SUBJECT, scene, sections.LIGHTING_ATMOSPHERE, sections.CAMERA_LENS, sections.USER_CONSTRAINTS];
   const prompt = compactWithReserved(parts, required, 80);
@@ -421,7 +424,10 @@ export function generateImagePrompt(input={}){
   const framing=pick(FRAMING_OPTIONS,input.framing,DEFAULTS.framing);
   const hasExplicitFraming=FRAMING_OPTIONS.some((item)=>item.value===input.framing);
   const location=clean(input.location)||'a generic, ordinary Saudi Arabian setting appropriate to the scene, without inventing a specific city or landmark';
-  const clothing=clean(input.clothing)||'realistic context-appropriate clothing with believable textile weight, seams, folds and material response';
+  const selectedClothing=clean(input.clothing)||'realistic context-appropriate clothing with believable textile weight, seams, folds and material response';
+  const jacketId=Object.hasOwn(JACKET_OPTIONS,input.jacketId) ? input.jacketId : '';
+  const isWearingJacket=input.isWearingJacket!==false;
+  const clothing=resolveJacketBaseClothing(selectedClothing,jacketId);
   const clothingItem=resolveClothingItem(input);
   const clothingWarning=clothingSceneCoherence(clothingItem?.value || clean(input.clothingValue), requested);
   const garmentTags=new Set(clothingItem?.garmentTags || []);
@@ -430,8 +436,8 @@ export function generateImagePrompt(input={}){
   const clothingStyling=pick(clothingStylingOptions,input.clothingStyling,clothingStylingFallback);
   const handInteraction=pick(HAND_INTERACTIONS,input.handInteraction,HAND_INTERACTIONS[0]);
   const stylingSceneSupported=CLOTHING_STYLING_SCENE_TYPES.has(requested) && requested!=='supermarket_selfie';
-  const clothingStylingPrompt=stylingSceneSupported && clothingStyling && optionAppliesToGarment(clothingStyling,garmentTags) ? clothingStyling.prompt : '';
-  const requestedHandInteractionPrompt=optionAppliesToGarment(handInteraction,garmentTags) ? handInteraction.prompt : '';
+  const clothingStylingPrompt=stylingSceneSupported && clothingStyling && optionAppliesToGarment(clothingStyling,garmentTags) && !(jacketId && /jacket|blazer|coat/i.test(clothingStyling.prompt)) ? clothingStyling.prompt : '';
+  const requestedHandInteractionPrompt=optionAppliesToGarment(handInteraction,garmentTags) && !(jacketId && /jacket|blazer|coat/i.test(handInteraction.prompt)) ? handInteraction.prompt : '';
   const hair=clean(input.hairStyle), rawPoseInput=clean(input.pose), angleInput=clean(input.angle);
   const poseInput=requested==='bedroom_selfie' && rawPoseInput==='bedroom-stand-window' ? 'bedroom-stand-curtains' : rawPoseInput;
   const poseLookup=poseInput || (clean(input.poseValue)==='bedroom-stand-window' ? 'bedroom-stand-curtains' : clean(input.poseValue));
@@ -495,8 +501,11 @@ export function generateImagePrompt(input={}){
     getRemainingHands(requested,scene.capture,'none',poseValue,effectiveHandInteraction)
   );
   const secondaryPropHands=getPropHandUsage(secondaryProp,remainingAfterPrimary);
+  const canHoldJacket=poseValue!=='bedroom-phone-only' && remainingAfterPrimary-secondaryPropHands>0;
+  const jacketPrompt=getJacketPrompt(jacketId,isWearingJacket,canHoldJacket);
+  const jacketClothing=[clothing,jacketPrompt, jacketId && !isWearingJacket && canHoldJacket ? 'Hold the removed outerwear with exactly one free hand, realistic grip and gravity; never use the phone-bearing hand.' : ''].filter(Boolean).join('. ');
   const packet=buildRealismPacket({
-    sceneType:scene.value,requestedSceneType:requested,captureType:scene.capture,location,clothing,hairStyle:hair,expression:expression.prompt,angle:cameraGeometryText,lighting,description,
+    sceneType:scene.value,requestedSceneType:requested,captureType:scene.capture,location,clothing:jacketClothing,hairStyle:hair,expression:expression.prompt,angle:cameraGeometryText,lighting,description,
     aspectRatio:ratio.prompt,pose,poseValue,backgroundActivity:background.value,backgroundElements:backgroundElements(background,contextual,saudi),
     heldProp:propPrompt(heldProp,heldPropHands),
     secondaryProp:propPrompt(secondaryProp,secondaryPropHands)
@@ -596,7 +605,7 @@ export function generateImagePrompt(input={}){
     section('SCENE',sceneText),
     section('SAUDI CULTURAL DRESS',saudi?`${SAUDI_CULTURAL_DRESS_LOCK} Background men may also wear ordinary casual shirts and trousers; do not force everyone into matching outfits. ${SAUDI_SIGNAGE_RULE}`:'Not applicable: the selected scene is outside Saudi context.'),
     section('OBSERVABLE BACKGROUND ELEMENTS',backgroundText),
-    section('CLOTHING',clothing),
+    section('CLOTHING',jacketClothing),
     section('CONTEXTUAL ACCESSORIES',guidance.accessories), section('POSE & BODY MECHANICS',poseBody),
     section('CAMERA GEOMETRY',geometryRules(scene,camera,effectiveFraming,cameraGeometryText,input.cameraDistance,hasExplicitFraming)), section('PHYSICAL LIGHTING',lightingRules(lighting,input.lightingNotes,realism.value)),
     section('MIRROR RULES',mirrorSection), section('PRODUCT INTEGRATION',productText),
@@ -620,20 +629,21 @@ export function generateImagePrompt(input={}){
     config:{
       requested_scene_type:requested,scene_type:scene.value,capture_type:scene.capture,camera:camera.value,aspect_ratio:ratio.value,expression:expression.value,
       background_activity:background.value,background_activity_allowed:[...contextual.backgroundActivityAllowed],realism_level:realism.value,framing:framing.value,
-      identity_reference:identity,location,clothing,hair_style:hair,pose,pose_value:poseValue,held_prop:heldProp?.value || 'none',secondary_prop:secondaryProp?.value || 'none',angle:cameraGeometryText,angle_locked_by_pose:angleLockedByPose,lighting,lighting_notes:clean(input.lightingNotes),description,custom_constraints:custom,
+      identity_reference:identity,location,clothing:jacketClothing,jacket_id:jacketId,is_wearing_jacket:jacketId ? isWearingJacket : null,jacket_placement:jacketId ? (isWearingJacket ? 'worn' : canHoldJacket ? 'held' : 'set_aside') : 'none',hair_style:hair,pose,pose_value:poseValue,held_prop:heldProp?.value || 'none',secondary_prop:secondaryProp?.value || 'none',angle:cameraGeometryText,angle_locked_by_pose:angleLockedByPose,lighting,lighting_notes:clean(input.lightingNotes),description,custom_constraints:custom,
       saudi_context:saudi,context_warnings:contextWarnings
     },validation,realism_validation:realismCheck
   };
   if (!isUltraShort(input.mode)) return result;
   const shortPrompt = buildUltraShortPrompt({
-    identitySubject: input.identitySubject || input.IDENTITY_SUBJECT || [identity ? 'exact reference face, unchanged hairline and hair density' : 'adult subject', clothingItem?.label || clean(input.clothing), hair, pose, expression.label && expression.value.replace(/-/g, ' ')].filter(Boolean).join(', '),
+    identitySubject: input.identitySubject || input.IDENTITY_SUBJECT || [identity ? 'exact reference face, unchanged hairline and hair density' : 'adult subject', jacketId && clothing!==selectedClothing ? 'selected inner garments only' : (clean(input.clothing) || clothingItem?.label), hair, pose, expression.label && expression.value.replace(/-/g, ' ')].filter(Boolean).join(', '),
     scene: input.scene || input.SCENE || [location, description, isCarAnchorScene(requested) ? 'stationary left-hand-drive vehicle' : '', hasBackgroundPeople ? `${background.value === 'lively' ? '5 to 7' : '1-2'} background people` : 'no background people'].filter(Boolean).join(', '),
     lightingAtmosphere: input.lightingAtmosphere || input.LIGHTING_ATMOSPHERE || lighting,
     cameraLens: input.cameraLens || input.CAMERA_LENS || [camera.label, ratio.prompt, effectiveFraming.prompt].join(', '),
     userConstraints: input.userConstraints || input.USER_CONSTRAINTS || custom,
     hasBackgroundPeople: hasBackgroundPeople || (!contextual.privateContext && background.value !== 'quiet' && detectBackgroundPeople({ SCENE: input.scene || input.SCENE, IDENTITY_SUBJECT: input.identitySubject || input.IDENTITY_SUBJECT, USER_CONSTRAINTS: input.userConstraints || input.USER_CONSTRAINTS })),
     backgroundActivity: contextual.privateContext ? 'quiet' : background.value,
-    captureType: scene.capture
+    captureType: scene.capture,
+    jacketId, isWearingJacket, canHoldJacket
   });
   return { ...result, mode:'ultra-short', prompt:shortPrompt, sections:[shortPrompt], validation:{valid:true,errors:[],warnings:validation.warnings}, realism_validation:{valid:true,errors:[],warnings:[]} };
 }

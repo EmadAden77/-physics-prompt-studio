@@ -1,3 +1,4 @@
+import { JACKET_OPTIONS } from './core/clothing-config.js';
 import { compilePrompt, createLedger } from './core/prompt-optimizer.js';
 import { LOCATION_CATALOG, CLOTHING_CATALOG, HOME_CLOTHING, HAIR_STYLES, SELFIE_POSES, SELFIE_ANGLES, LIGHTING_PROFILES, CLOTHING_STYLING, HAND_INTERACTIONS, getAvailableProps, getRemainingHands, getPropHandUsage, getAvailablePoses } from './core/scene-builder.js';
 import { enrichClothingPrompt } from './core/expanded-catalogs.js';
@@ -21,6 +22,9 @@ const controls = {
   sceneType: $('sceneType'),
   location: $('sceneLocation'),
   clothing: $('sceneClothing'),
+  jacketId: $('jacketId'),
+  jacketStatus: $('jacketStatus'),
+  promptLength: $('promptLength'),
   clothingStyling: $('clothingStyling'),
   handInteraction: $('handInteraction'),
   heldProp: $('heldProp'),
@@ -480,6 +484,9 @@ function autoInput() {
     location: enforceSaudiNoLandmarks(selectedPrompt(controls.location)),
     locationValue: controls.location.value,
     clothing: enrichClothingPrompt(selectedClothingPrompt()),
+    jacketId: controls.jacketId?.value || '',
+    isWearingJacket: controls.jacketStatus?.value !== 'holding',
+    mode: controls.promptLength?.value || 'full',
     clothingValue: controls.clothing.value,
     clothingStyling: controls.clothingStyling.value,
     handInteraction: controls.handInteraction.value,
@@ -501,7 +508,7 @@ function autoInput() {
 }
 
 function sceneForOptimizer() {
-  const clothingPrompt = enrichClothingPrompt(selectedClothingPrompt());
+  const clothingPrompt = controls.jacketId?.value ? generateImagePrompt({...autoInput(),mode:'full'}).config.clothing : enrichClothingPrompt(selectedClothingPrompt());
   const hairPrompt = selectedPrompt(controls.hairStyle);
   return {
     location: enforceSaudiNoLandmarks(selectedPrompt(controls.location)),
@@ -532,7 +539,8 @@ function renderAuto(result) {
   packetOutput.textContent = JSON.stringify(result, null, 2);
   const valid = result.validation.valid && result.realism_validation.valid;
   setStatus(valid ? 'ready' : 'invalid');
-  setMetrics(['الوضع', 'AUTO'], ['الأقسام', String(result.sections.length)], ['التحقق', valid ? 'PASS' : 'FAIL']);
+  const short = result.mode === 'ultra-short';
+  setMetrics(['الوضع', short ? 'ULTRA-SHORT' : 'AUTO'], [short ? 'الكلمات' : 'الأقسام', String(short ? result.prompt.split(/\s+/).filter(Boolean).length : result.sections.length)], ['التحقق', valid ? 'PASS' : 'FAIL']);
   enableExports(Boolean(result.prompt));
 }
 
@@ -734,6 +742,9 @@ function resetAll() {
   applySceneCompatibility();
   controls.location.value = '';
   controls.clothing.value = '';
+  if (controls.jacketId) controls.jacketId.value = '';
+  if (controls.jacketStatus) { controls.jacketStatus.value = 'wearing'; controls.jacketStatus.disabled = true; }
+  if (controls.promptLength) controls.promptLength.value = 'full';
   updateClothingCoherenceHint();
   controls.clothingStyling.value = 'default';
   controls.handInteraction.value = 'none';
@@ -786,6 +797,10 @@ function download(filename, content, type) {
 }
 
 if (HAS_DOM) {
+  if (controls.jacketId && controls.jacketStatus) {
+    for (const [value, item] of Object.entries(JACKET_OPTIONS)) controls.jacketId.append(makeOption({value,label:item.label,prompt:item.description}));
+    controls.jacketId.addEventListener('change', () => { controls.jacketStatus.disabled = !controls.jacketId.value; });
+  }
   populateFlat(controls.sceneType, SCENE_TYPES);
   ensurePersistentClothingSelect(controls.clothing);
   populateGrouped(controls.hairStyle, CATALOGS.hairStyle);

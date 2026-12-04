@@ -1,3 +1,4 @@
+import { JACKET_OPTIONS } from './core/clothing-config.js';
 import { generateImagePrompt, validateRealism } from './core/prompt-generator.js';
 import { processImageBlob, XIAOMI_15_ULTRA_PRESET } from './core/photo-post-processing.js';
 import { SAUDI_LOCATIONS, CLOTHING_CATALOG, SELFIE_ANGLES, LIGHTING_PROFILES } from './core/scene-builder.js';
@@ -51,6 +52,9 @@ const standingPose = document.getElementById('standingPose');
 const timeOfDay = document.getElementById('timeOfDay');
 const place = document.getElementById('place');
 const clothing = document.getElementById('clothing');
+const jacketId = document.getElementById('jacketId');
+const jacketStatus = document.getElementById('jacketStatus');
+const promptLength = document.getElementById('promptLength');
 const selfieAngle = document.getElementById('selfieAngle');
 const lighting = document.getElementById('lighting');
 const request = document.getElementById('request');
@@ -223,6 +227,9 @@ function generateCarPrompt() {
     camera: 'xiaomi15_front',
     location: placeItem.prompt,
     clothing: clothingItem.prompt,
+    jacketId: jacketId?.value || '',
+    isWearingJacket: jacketStatus?.value !== 'holding',
+    mode: promptLength?.value || 'full',
     pose: poseItem.prompt,
     angle: angleItem.prompt,
     lighting: lightingItem.prompt,
@@ -233,7 +240,7 @@ function generateCarPrompt() {
   });
   output.value = result.prompt;
   copyPromptButton.disabled = !result.prompt;
-  renderValidation(validateRealism(result.prompt));
+  renderValidation(result.mode === 'ultra-short' ? result.realism_validation : validateRealism(result.prompt));
 }
 
 async function copyPrompt() {
@@ -330,6 +337,9 @@ function downloadProcessedImage() {
   URL.revokeObjectURL(url);
 }
 function resetPromptArea() {
+  if (jacketId) jacketId.value = '';
+  if (jacketStatus) { jacketStatus.value = 'wearing'; jacketStatus.disabled = true; }
+  if (promptLength) promptLength.value = 'full';
   request.value = '';
   output.value = '';
   copyPromptButton.disabled = true;
@@ -346,6 +356,10 @@ appendOptions(seat, SEATS);
 appendOptions(standingPose, OUTSIDE_POSES);
 appendOptions(timeOfDay, TIMES);
 appendOptions(clothing, CLOTHING_CATALOG, true);
+if (jacketId && jacketStatus) {
+  for (const [value,item] of Object.entries(JACKET_OPTIONS)) { const option=document.createElement('option'); option.value=value; option.textContent=item.label; jacketId.append(option); }
+  jacketId.addEventListener('change', () => { jacketStatus.disabled = !jacketId.value; });
+}
 refreshPlaces();
 setMode('inside', { initialize: true });
 

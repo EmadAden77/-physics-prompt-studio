@@ -202,6 +202,15 @@ export function buildRealismPacket(input = {}) {
   const backgroundElements = Array.isArray(input.backgroundElements) && input.backgroundElements.length
     ? input.backgroundElements.map(clean).filter(Boolean)
     : backgroundElementsFor(profile, backgroundActivity);
+  // Use actual occupancy rather than inventing people in private or quiet scenes.
+  const actualPeople = backgroundActivity !== 'quiet' &&
+    backgroundElements.some(item => PEOPLE_PATTERN.test(item) && !EMPTY_BACKGROUND_PATTERN.test(item));
+  if (actualPeople && !/third-person/i.test(clean(input.captureType))) {
+    validateRealism(backgroundElements.join(', '));
+    for (const rule of [BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR]) {
+      if (!backgroundElements.includes(rule)) backgroundElements.push(rule);
+    }
+  }
   const selectedHairStyle = clean(input.hairStyle);
 
   return {
@@ -260,4 +269,51 @@ export function renderRealismGuidance(packet) {
     product: packet.product_integration,
     consistency: `Before finalizing, verify: ${packet.contextual_consistency_checklist.join('; ')}.`
   };
+}
+
+export const BACKGROUND_CASUAL_CLOTHING = 'background people wearing ordinary mismatched casual clothes, not coordinated';
+export const CANDID_BACKGROUND_BEHAVIOR = 'candid unposed background activity, people not looking at the camera, natural body language';
+export const REALISM_BANNED_PATTERNS = Object.freeze([
+  /\bperfectly dressed background\b/i,
+  /\bstaged background people\b/i,
+  /\bcoordinated outfits\b/i,
+  /\bposed background people\b/i,
+  /\bperfectly coordinated background\b/i,
+  /\bfake-perfect background\b/i
+]);
+
+const PEOPLE_PATTERN = /\b(?:people|pedestrians?|crowds?|patrons?|visitors?|customers?|colleagues?|bystanders?|friends?|gym users)\b/i;
+const PUBLIC_SCENE_PATTERN = /\b(?:caf[eé]|coffee shop|street|market|beach|park|restaurant|bar|mall|gym|office|majlis)\b/i;
+const EMPTY_BACKGROUND_PATTERN = /\b(?:no (?:other |background )?people|without (?:other |background )?people|no one else|empty (?:background|street|room|caf[eé])|unoccupied background)\b/i;
+
+export function detectBackgroundPeople(sections = {}) {
+  if (sections.backgroundActivity === 'quiet' || sections.hasBackgroundPeople === false) return false;
+  const text = [sections.SCENE, sections.IDENTITY_SUBJECT, sections.SUBJECT, sections.USER_CONSTRAINTS]
+    .map(clean).filter(Boolean).join(' ').replace(/_/g, ' ');
+  if (EMPTY_BACKGROUND_PATTERN.test(text)) return false;
+  return sections.hasBackgroundPeople === true || PEOPLE_PATTERN.test(text) || PUBLIC_SCENE_PATTERN.test(text);
+}
+
+export function enforceBackgroundRealism(sections = {}) {
+  if (!detectBackgroundPeople(sections)) return sections;
+  const scene = clean(sections.SCENE);
+  const missing = [BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR]
+    .filter(rule => !scene.toLowerCase().includes(rule.toLowerCase()));
+  return { ...sections, SCENE: [scene, ...missing].filter(Boolean).join(', ') };
+}
+
+// Negated examples are not positive instructions. Match complete words so
+// "unposed background people" and "uncoordinated outfits" remain valid.
+export function validateRealism(prompt = '') {
+  const positiveScope = String(prompt).replace(/\[negative constraints\][\s\S]*?(?=\n\n\[[^\]]+\]|$)/gi, '');
+  for (const clause of positiveScope.split(/[,;\n]|(?<=[.!?])\s+/)) {
+    for (const pattern of REALISM_BANNED_PATTERNS) {
+      const match = pattern.exec(clause);
+      if (!match) continue;
+      const before = clause.slice(0, match.index);
+      if (/\b(?:no|not|without|avoid|never|do not|don't|reject)\s*(?:any\s+)?$/i.test(before)) continue;
+      throw new Error('Realism validation failed: matched ' + pattern);
+    }
+  }
+  return true;
 }

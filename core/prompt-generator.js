@@ -1,4 +1,4 @@
-import { buildRealismPacket, renderRealismGuidance } from './realistic-image-generator.js';
+import { buildRealismPacket, renderRealismGuidance, BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR, detectBackgroundPeople, enforceBackgroundRealism, validateRealism as validateBackgroundRealism } from './realistic-image-generator.js';
 import { baseSceneTypeFor, sceneMeta } from './scene-type-expansion.js';
 import { clothingSceneCoherence, resolveContextAwareConstraints, getPoseCameraHint, BEDROOM_THIRD_PERSON_POSES } from './scene-compatibility.js';
 import { BEDROOM_ANCHOR, MAJLIS_ANCHOR, CAR_ANCHOR, LAPTOP_SCENE_CONTEXTS, LAPTOP_SCENE_SEATED_POSES, BEDROOM_CLUTTER_LEVELS, BEDROOM_POSES, SELFIE_POSES, SAUDI_CULTURAL_DRESS_LOCK, SAUDI_SIGNAGE_RULE, CLOTHING_STYLING, HAND_INTERACTIONS, CLOTHING_CATALOG, HOME_CLOTHING, getFurnitureGeometryForScene, getBedroomRealismRules, getAvailableProps, getRemainingHands, getPropHandUsage } from './scene-builder.js';
@@ -246,14 +246,14 @@ export function resolveLensPhysics({ scene = '', captureType = '', camera = '', 
 function backgroundRules(background,contextual,saudi){
   if (contextual.privateContext || background.value === 'quiet') return 'no background people; no other people appear in this frame. Preserve only context-appropriate environmental detail and ordinary objects.';
   if (background.value === 'normal') return 'ordinary background activity with 1-2 independently behaving background people where people are contextually appropriate, kept secondary to the subject.';
-  if (saudi) return 'lively but believable background activity with 5 to 7 background people: men in white thobes, women in plain black abayas with black niqabs covering everything except the eyes, and one person holding a shopping bag. Their actions are varied and independent: walking, standing, and one person at a counter where a counter physically exists. Keep natural spacing and no duplicated identities.';
+  if (saudi) return 'lively but believable background activity with 5 to 7 background people: some men in white thobes, others in ordinary casual shirts and trousers, women in plain black abayas with black niqabs covering everything except the eyes where culturally appropriate, and one person holding a shopping bag; vary individual garments rather than uniform styling. Their actions are varied and independent: walking, standing, and one person at a counter where a counter physically exists. Keep natural spacing and no duplicated identities.';
   return 'lively but believable background activity with 5 to 7 independently behaving background people, with varied natural actions such as walking and standing and one person interacting with a context-appropriate counter or fixture where present.';
 }
 function backgroundElements(background,contextual,saudi){
   if (contextual.privateContext || background.value === 'quiet') return ['context-appropriate furniture, fixtures or environmental objects in believable scale', 'no other people appear in this frame'];
   if (background.value === 'normal') return ['context-appropriate environmental objects and circulation space', '1-2 independently behaving background people kept secondary to the subject'];
   return saudi
-    ? ['context-appropriate environmental objects and circulation space', '5 to 7 distinct background people with natural spacing: men in white thobes and women in plain black abayas with black niqabs', 'varied independent actions including walking, standing, and one person holding a shopping bag; use a counter interaction only where a counter physically exists']
+    ? ['context-appropriate environmental objects and circulation space', '5 to 7 distinct background people with natural spacing: some men in white thobes and women in plain black abayas with black niqabs where culturally appropriate; other men in ordinary casual shirts and trousers, varied individual garment details, no uniform styling', 'varied independent actions including walking, standing, and one person holding a shopping bag; use a counter interaction only where a counter physically exists']
     : ['context-appropriate environmental objects and circulation space', '5 to 7 distinct independently behaving background people with natural spacing and varied walking, standing, or fixture interaction'];
 }
 function lightingRules(lighting,notes,realismLevel){
@@ -331,9 +331,82 @@ export function validateRealism(prompt){
   const positiveScope=lower.replace(/\[negative constraints\][\s\S]*?(?=\n\n\[[^\]]+\]|$)/g,'');
   const banned=['perfect skin','flawless skin','smooth skin','airbrushed skin','beauty filter','porcelain skin','waxy skin','perfectly symmetric face','perfect symmetry','8k hyperdetailed','ultra hd','masterpiece','studio lighting','perfectly centered composition','dslr bokeh','telephoto compression'];
   const required=[['chromatic aberration','error'],['visible skin pores','error'],['corneal reflections','error'],['stray hairs','error'],['sensor noise','warning'],['contact shadow','warning'],['vignetting','warning']];
+  try { validateBackgroundRealism(prompt); }
+  catch (error) { errors.push({code:'BANNED_BACKGROUND',message:error.message,severity:'error'}); }
   for(const word of banned) if(hasPositiveUse(positiveScope,word)) errors.push({code:'BANNED_TERM',message:`Banned term found as a positive instruction: "${word}"`,severity:'error'});
   for(const [token,level] of required){ if(lower.includes(token)) continue; const entry={code:'MISSING_REALISM',message:`Missing realism token: "${token}"`,severity:level}; (level==='error'?errors:warnings).push(entry); }
   return Object.freeze({valid:errors.length===0,errors:Object.freeze(errors),warnings:Object.freeze(warnings)});
+}
+
+const BASE_REALISM_KEYWORDS = Object.freeze(['candid', 'unposed', 'natural skin texture', 'smartphone selfie angle']);
+export const REALISM_KEYWORDS = Object.freeze([...BASE_REALISM_KEYWORDS, BACKGROUND_CASUAL_CLOTHING, 'natural body language', 'not looking at the camera']);
+const wordCount = text => clean(text).split(/\s+/).filter(Boolean).length;
+const isUltraShort = mode => mode === 'ultra-short' || mode === 'short';
+
+function requiredRealism(hasPeople, captureType = '') {
+  const capture = /third-person/i.test(captureType) ? 'smartphone photograph taken by another person' :
+    /mirror/i.test(captureType) ? 'smartphone mirror selfie' : 'smartphone selfie angle';
+  return ['candid', 'unposed', 'natural skin texture', capture,
+    ...(hasPeople ? [BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR] : [])];
+}
+
+export function keepRealismKeywords(prompt = '', hasPeople = true) {
+  const missing = requiredRealism(hasPeople).filter(rule => !prompt.toLowerCase().includes(rule.toLowerCase()));
+  return [clean(prompt), ...missing].filter(Boolean).join(', ');
+}
+
+// Reserve the complete mandatory clauses BEFORE selecting optional words.
+// Never cut a mandatory phrase or let an oversized first clause consume the budget.
+function compactWithReserved(parts, required, maxWords = 80) {
+  const suffix = required.join(', ');
+  let remaining = maxWords - wordCount(suffix);
+  if (remaining < 0) throw new RangeError('Word limit cannot fit required realism clauses');
+  const queues = parts.map(clean).filter(Boolean).map(part => part.split(/\s+/));
+  const selected = queues.map(() => []);
+  while (remaining > 0 && queues.some(queue => queue.length)) {
+    for (let i = 0; i < queues.length && remaining > 0; i++) {
+      if (!queues[i].length) continue;
+      selected[i].push(queues[i].shift());
+      remaining--;
+    }
+  }
+  return [...selected.map(words => words.join(' ').replace(/[,;:.]+$/, '')).filter(Boolean), suffix].join(', ');
+}
+
+export function enforceMaxLength(prompt = '', maxWords = 80) {
+  const hasPeople = detectBackgroundPeople({ SCENE: prompt });
+  const required = requiredRealism(hasPeople);
+  validateBackgroundRealism(prompt);
+  return compactWithReserved([prompt], required, maxWords);
+}
+
+export function buildUltraShortPrompt(input = {}) {
+  const sections = {
+    IDENTITY_SUBJECT: clean(input.identitySubject || input.IDENTITY_SUBJECT),
+    SCENE: clean(input.scene || input.SCENE || input.location),
+    LIGHTING_ATMOSPHERE: clean(input.lightingAtmosphere || input.LIGHTING_ATMOSPHERE || input.lighting),
+    CAMERA_LENS: clean(input.cameraLens || input.CAMERA_LENS),
+    USER_CONSTRAINTS: clean(input.userConstraints || input.USER_CONSTRAINTS || input.customConstraints),
+    hasBackgroundPeople: input.hasBackgroundPeople,
+    backgroundActivity: input.backgroundActivity
+  };
+  const hasPeople = detectBackgroundPeople(sections);
+  const original = Object.values(sections).map(clean).filter(Boolean).join(', ');
+  validateBackgroundRealism(original);
+  const realistic = enforceBackgroundRealism(sections);
+  // Mandatory background clauses are reserved below, not duplicated in the scene budget.
+  const scene = clean(realistic.SCENE).replace(BACKGROUND_CASUAL_CLOTHING, '').replace(CANDID_BACKGROUND_BEHAVIOR, '').replace(/(?:,\s*)+$/, '');
+  const required = requiredRealism(hasPeople, input.captureType);
+  if (!hasPeople && (input.hasBackgroundPeople === false || input.backgroundActivity === 'quiet')) required.push('no background people');
+  const parts = [sections.IDENTITY_SUBJECT, scene, sections.LIGHTING_ATMOSPHERE, sections.CAMERA_LENS, sections.USER_CONSTRAINTS];
+  const prompt = compactWithReserved(parts, required, 80);
+  validateBackgroundRealism(prompt);
+  return prompt;
+}
+
+// String-only convenience API; the established entry point retains its result object.
+export function generatePrompt(input = {}) {
+  return generateImagePrompt(input).prompt;
 }
 
 export function generateImagePrompt(input={}){
@@ -521,7 +594,7 @@ export function generateImagePrompt(input={}){
     section('ACTION-DRIVEN AUTHENTICITY',actionText), section('CAPTURE TYPE LOCK — CRITICAL',captureRules(scene)),
     section('IDENTITY / SUBJECT',`${identityRules(identity,hair)} ${identity ? REFERENCE_EXPRESSION_RULE : ''} Expression: ${expression.prompt}. ${packet.subject.face}`),
     section('SCENE',sceneText),
-    section('SAUDI CULTURAL DRESS',saudi?`${SAUDI_CULTURAL_DRESS_LOCK} ${SAUDI_SIGNAGE_RULE}`:'Not applicable: the selected scene is outside Saudi context.'),
+    section('SAUDI CULTURAL DRESS',saudi?`${SAUDI_CULTURAL_DRESS_LOCK} Background men may also wear ordinary casual shirts and trousers; do not force everyone into matching outfits. ${SAUDI_SIGNAGE_RULE}`:'Not applicable: the selected scene is outside Saudi context.'),
     section('OBSERVABLE BACKGROUND ELEMENTS',backgroundText),
     section('CLOTHING',clothing),
     section('CONTEXTUAL ACCESSORIES',guidance.accessories), section('POSE & BODY MECHANICS',poseBody),
@@ -536,11 +609,13 @@ export function generateImagePrompt(input={}){
     section('USER CONSTRAINTS',custom||'None.'), section('NEGATIVE CONSTRAINTS',negatives(scene,hair,modernMajlisAnchorEnabled)), section('FINAL VERIFICATION',verification(scene,ratio,guidance,hair,identity))
   ];
   const prompt=sections.join('\n\n'), realismCheck=validateRealism(prompt), validation=validateGeneratedPrompt(prompt,{sceneType:scene,realismPacket:packet,saudiContext:saudi});
+  // Reject positive fake-perfect descriptions regardless of selected realism level.
+  validateBackgroundRealism(prompt);
   validation.warnings.push(...contextual.warnings);
   const contextWarnings=[...contextual.warnings];
   if(clothingWarning) contextWarnings.push(clothingWarning.warning);
   if(realism.value==='strict'&&!realismCheck.valid){ validation.errors.push(...realismCheck.errors.map((e)=>`[REALISM] ${e.message}`)); validation.valid=false; }
-  return {
+  const result = {
     schema_version:'2.3.0',mode:'auto_generate',prompt,sections,realism_packet:packet,
     config:{
       requested_scene_type:requested,scene_type:scene.value,capture_type:scene.capture,camera:camera.value,aspect_ratio:ratio.value,expression:expression.value,
@@ -549,6 +624,18 @@ export function generateImagePrompt(input={}){
       saudi_context:saudi,context_warnings:contextWarnings
     },validation,realism_validation:realismCheck
   };
+  if (!isUltraShort(input.mode)) return result;
+  const shortPrompt = buildUltraShortPrompt({
+    identitySubject: input.identitySubject || input.IDENTITY_SUBJECT || [identity ? 'exact reference face, unchanged hairline and hair density' : 'adult subject', clothingItem?.label || clean(input.clothing), hair, pose, expression.label && expression.value.replace(/-/g, ' ')].filter(Boolean).join(', '),
+    scene: input.scene || input.SCENE || [location, description, isCarAnchorScene(requested) ? 'stationary left-hand-drive vehicle' : '', hasBackgroundPeople ? `${background.value === 'lively' ? '5 to 7' : '1-2'} background people` : 'no background people'].filter(Boolean).join(', '),
+    lightingAtmosphere: input.lightingAtmosphere || input.LIGHTING_ATMOSPHERE || lighting,
+    cameraLens: input.cameraLens || input.CAMERA_LENS || [camera.label, ratio.prompt, effectiveFraming.prompt].join(', '),
+    userConstraints: input.userConstraints || input.USER_CONSTRAINTS || custom,
+    hasBackgroundPeople: hasBackgroundPeople || (!contextual.privateContext && background.value !== 'quiet' && detectBackgroundPeople({ SCENE: input.scene || input.SCENE, IDENTITY_SUBJECT: input.identitySubject || input.IDENTITY_SUBJECT, USER_CONSTRAINTS: input.userConstraints || input.USER_CONSTRAINTS })),
+    backgroundActivity: contextual.privateContext ? 'quiet' : background.value,
+    captureType: scene.capture
+  });
+  return { ...result, mode:'ultra-short', prompt:shortPrompt, sections:[shortPrompt], validation:{valid:true,errors:[],warnings:validation.warnings}, realism_validation:{valid:true,errors:[],warnings:[]} };
 }
 
 function bodies(prompt){ const map=new Map(); const re=/^\[([^\]]+)\]\n([\s\S]*?)(?=\n\n\[[^\]]+\]\n|$)/gm; let m; while((m=re.exec(prompt))){ map.set(m[1],map.has(m[1])?null:m[2]); } return map; }

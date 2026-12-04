@@ -8,7 +8,7 @@ const profile = value => LIGHTING_PROFILES.find(item=>item.value===value).prompt
 test('lighting profiles distinguish finite emitters, diffuse sky, directional sun and windows', () => {
   for (const [value,expected] of [
     ['night_phone_screen','screen-only'],['screen_flash_only','screen-only'],
-    ['phone_led_flash_only','flash-only'],['day_overcast','diffuse-daylight'],
+    ['phone_led_flash_only','flash-only'],['night_car_screen_only','screen-dominant'],['day_overcast','diffuse-daylight'],
     ['day_open_shade','diffuse-daylight'],['day_window','window'],
     ['car_daylight','window'],['golden_hour','sun'],['night_led_street','exterior-practical'],
     ['night_majlis_warm','interior-practical']
@@ -32,7 +32,7 @@ test('full prompt integrates physical transport without adding sections', () => 
   assert.equal(result.sections.length,23);
   assert.equal(result.validation.valid,true);
   assert.match(result.sections.find(s=>s.startsWith('[PHYSICAL LIGHTING]')),/Indirect illumination must be occluded/);
-  assert.match(result.sections.find(s=>s.startsWith('[ACTION-DRIVEN AUTHENTICITY]')),/casual subject-held moment/);
+  assert.match(result.sections.find(s=>s.startsWith('[SMARTPHONE IMAGE BEHAVIOR]')),/casual subject-held moment/);
 });
 test('exclusive source suppresses conflicting lighting notes in full mode', () => {
   const result=generateImagePrompt({sceneType:'bedroom_selfie',lighting:profile('screen_flash_only'),lightingNotes:'add a warm cabin lamp'});

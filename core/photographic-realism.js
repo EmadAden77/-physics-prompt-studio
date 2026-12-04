@@ -9,7 +9,8 @@ export const REALISM_SKILL_SOURCES = Object.freeze([
 export function classifyPhysicalLight(lighting = '') {
   const text = String(lighting || '').toLowerCase();
   if (/(?:rear led flash|phone led flash|led flash|flash.only)/.test(text) && /only|sole|pitch.dark/.test(text)) return 'flash-only';
-  if (/(?:phone.screen|screen emission|screen.only|screen glow|dashboard)/.test(text) && /only|sole|dominated by|no other light/.test(text)) return 'screen-only';
+  if (/(?:phone.screen|screen emission|screen.only|screen glow|dashboard)/.test(text) && /only|sole|no other light/.test(text)) return 'screen-only';
+  if (/screen emission|screen glow|dashboard|phone.screen/.test(text) && /dominated by|primarily/.test(text)) return 'screen-dominant';
   if (/overcast|open shade|skylight.*primarily|lit primarily by skylight/.test(text)) return 'diffuse-daylight';
   if (/daylight.*(?:window|glazing)|(?:window|glazing).*daylight|window light/.test(text)) return 'window';
   if (/sunlight|midday sun|direct sun|golden.hour/.test(text)) return 'sun';
@@ -21,6 +22,7 @@ export function classifyPhysicalLight(lighting = '') {
 const LIGHT_RULES = Object.freeze({
   'flash-only': 'The rear LED is a compact source adjacent to the rear lens: shadow offsets follow their physical separation, nearby surfaces are much brighter than distant ones, and specular flash reflections appear only at valid reflection angles. In a mirror shot, flash glare is confined to the actual reflected source. Do not add ambient illumination.',
   'screen-only': 'Treat the screen as a finite, weak luminous rectangle facing the subject, not a point emitter. Illumination changes with distance, screen orientation and facial surface angle. Reproduce its rectangular catchlight only where the corneal reflection permits. Keep remote surfaces dark; no additional key, rim, room or moon light. Screen light does not require the handset to appear in a direct selfie.',
+  'screen-dominant': 'The nearby screens provide the primary weak light; allow only secondary sources explicitly present in the selected scene. Their relative brightness, distance, and orientation must account for every illuminated surface.',
   'diffuse-daylight': 'Use the broad sky as a distributed source; near contacts remain locally shadowed, recesses receive less sky, and the apparent source size controls penumbra. Do not introduce direct sunlight into a fully shaded or overcast scene.',
   window: 'Light enters only through the actual opening or glazing. Near-window planes receive greater irradiance; wall and floor bounce is weaker and tinted by their reflectance. The opening and surrounding geometry determine shadows and catchlights. Do not light through opaque trim, curtains or walls.',
   sun: 'Use one consistent solar direction for sunlit patches, cast shadows, sky brightness and specular highlights. Sky illumination is a separate distributed contribution and does not behave as a second sun. Direct sun is effectively directional across the scene, not a nearby point emitter.',
@@ -51,6 +53,7 @@ export function compactLightingCue(lighting = '') {
   return ({
     'flash-only':'rear LED flash only, steep falloff',
     'screen-only':'screen light only, steep falloff',
+    'screen-dominant':'screen-dominant light, steep falloff',
     'diffuse-daylight':'diffuse daylight, soft coherent shadows',
     window:'window light, occluded weaker bounce',
     sun:'one sun direction, coherent shadows',

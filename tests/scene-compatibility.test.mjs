@@ -338,7 +338,7 @@ test('bedroom clutter levels preserve the fixed furniture model and never invent
   for (const level of ['clean', 'minimal', 'light', 'moderate', 'heavy']) {
     assert.doesNotMatch(BEDROOM_CLUTTER_LEVELS[level], /visible window|second nightstand|second chair/i, level);
   }
-  assert.match(BEDROOM_CLUTTER_LEVELS.moderate, /fixed bag, two shoe pairs and draped chair garment remain in their locked zones/i);
+  assert.match(BEDROOM_CLUTTER_LEVELS.moderate, /fixed bag, scattered footwear and draped chair garment remain in their locked zones/i);
 });
 
 test('bedroom poses preserve the curtained wall and use only wardrobe reflective panels', () => {

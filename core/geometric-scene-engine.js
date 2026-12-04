@@ -82,9 +82,12 @@ export function buildGeometricScene(input={}){
   const camera=resolveCameraProfile(input.captureType,input.camera);
   const projection=projectionFor(camera.resolved,input.aspectRatio);
   const explicit=parseDistance(input.cameraDistance);
-  const poseDistance=parseDistance(input.poseCameraDistance);
-  const requested=explicit||poseDistance;
+  const poseText=String(input.poseCameraDistance||'');
+  const labelled=poseText.match(/(?:distance(?: of)?|at)\s+((?:\d+(?:\.\d+)?\s*(?:[-–—]|to)\s*)?\d+(?:\.\d+)?\s*(?:cm|m))\s*(?:from the face|from the subject|away)/i)||poseText.match(/((?:\d+(?:\.\d+)?\s*(?:[-–—]|to)\s*)?\d+(?:\.\d+)?\s*(?:cm|m))\s+from the face/i);
+  const poseDistance=labelled?parseDistance(labelled[1]):null;
+  const requested=poseDistance&&input.poseValue==='bedroom-laptop-bed'?poseDistance:explicit||poseDistance;
   const repairs=[],warnings=[];
+  if(explicit&&poseDistance&&input.poseValue==='bedroom-laptop-bed'&&Math.abs(explicit.mid_m-poseDistance.mid_m)>.005)repairs.push({field:'camera_distance',from:explicit.mid_m,to:poseDistance.mid_m,reason:'locked laptop pose camera geometry'});
   if(camera.changed)repairs.push({field:'camera',from:camera.requested,to:camera.resolved,reason:'capture type determines lens-facing direction'});
   if(input.cameraDistance&&!explicit)warnings.push('Camera distance was not a recognized positive value with units; use the pose-compatible default.');
   const reach=kind==='direct-selfie'?planSelfieDistance(requested?.mid_m,projection,input.framing,input.body):null;
@@ -92,7 +95,7 @@ export function buildGeometricScene(input={}){
   if(reach?.framing_repaired)repairs.push({field:'framing',from:reach.framing_requested,to:reach.framing_resolved,reason:'approximate projected subject span exceeds reachable camera framing'});
   if(reach&&!reach.valid)warnings.push(reach.reason);
   const budget=kind==='third-person'?2:1;
-  const poseHands=Math.max(0,Math.min(budget,Number(input.poseHands)||0));
+  const poseHands=Math.max(0,Number(input.poseHands)||0);
   const propHands=Math.max(0,Number(input.propHands)||0);
   const jacketHands=input.jacketPlacement==='held'?1:0;
   const remaining=budget-poseHands-propHands-jacketHands;

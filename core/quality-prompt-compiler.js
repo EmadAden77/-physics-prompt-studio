@@ -29,7 +29,7 @@ export function resolveQualityText(value, context = {}) {
       const match = pattern.exec(clause);
       if (!match) continue;
       const prefix = clause.slice(0,match.index);
-      if (/\b(?:no|not|without|avoid|never|do not|don't|reject)\s+(?:[\w-]+\s+){0,3}$/i.test(prefix)) continue;
+      if (/\b(?:no|not|without|avoid|never|do not|don't|reject)\s+(?:[\w-]+\s+){0,3}$/i.test(prefix) && !(reason==='jacket wearing state' && /^not wearing/i.test(match[0]))) continue;
       conflict=reason; break;
     }
     if (conflict) removed.push({text:clause,reason:conflict});

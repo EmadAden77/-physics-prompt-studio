@@ -227,6 +227,8 @@ function generateCarPrompt() {
     camera: 'xiaomi15_front',
     location: placeItem.prompt,
     clothing: clothingItem.prompt,
+    poseValue: poseItem.value,
+    vehicleDescription: chosenVehicle.prompt,
     jacketId: jacketId?.value || '',
     isWearingJacket: jacketStatus?.value !== 'holding',
     mode: promptLength?.value || 'quality',
@@ -240,7 +242,7 @@ function generateCarPrompt() {
   });
   output.value = result.prompt;
   copyPromptButton.disabled = !result.prompt;
-  renderValidation(result.mode === 'ultra-short' ? result.realism_validation : validateRealism(result.prompt));
+  renderValidation(result.mode === 'ultra-short' || result.mode === 'quality' ? result.realism_validation : validateRealism(result.prompt));
 }
 
 async function copyPrompt() {

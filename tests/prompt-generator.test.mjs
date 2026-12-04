@@ -1603,11 +1603,11 @@ test('PR 12 majlis upholstery negatives follow the modern anchor scope exactly',
   assert.doesNotMatch(traditional,/tufted upholstery|dotted upholstery|visible linen grain on upholstery/i);
 });
 
-test('PR 12 bedroom keeps tufted headboard while majlis upholstery negatives stay absent', () => {
+test('PR 12 bedroom keeps reference horizontal-channel headboard while majlis upholstery negatives stay absent', () => {
   const result=generateImagePrompt({ sceneType:'bedroom_selfie' });
   const scene=sceneSection(result.prompt);
   const negatives=result.prompt.split('[NEGATIVE CONSTRAINTS]\n')[1].split('\n\n[FINAL VERIFICATION]')[0];
-  assert.match(scene,/dark tufted headboard/i);
+  assert.match(scene,/dark (?:charcoal )?(?:horizontally channeled|upholstered headboard made of broad horizontal padded channels)/i);
   assert.doesNotMatch(negatives,/tufted upholstery|button-tufted cushions|quilted fabric|dotted upholstery/i);
 });
 

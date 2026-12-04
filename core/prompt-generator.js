@@ -1,3 +1,4 @@
+import { buildGeometricScene, resolveCameraProfile, geometricCameraPrompt } from './geometric-scene-engine.js';
 import { QUALITY_MODE, resolveQualityText, compileQualityPrompt } from './quality-prompt-compiler.js';
 import { backgroundSurfaceGuidance, textileSurfaceGuidance, unretouchedFaceGuidance, COMPACT_SURFACE_CUES, COSMETIC_BANNED_TERMS } from './surface-realism.js';
 import { classifyPhysicalLight, physicalLightingGuidance, candidCaptureGuidance, compactLightingCue } from './photographic-realism.js';
@@ -420,11 +421,13 @@ export function generatePrompt(input = {}) {
 }
 
 export function generateImagePrompt(input={}){
+  const quality=input.mode===QUALITY_MODE;
   const requested=clean(input.sceneType)||DEFAULTS.sceneType.value;
   const scene=pick(SCENE_TYPES,baseSceneTypeFor(requested),DEFAULTS.sceneType);
   const extra=sceneMeta(requested);
   const captureDefaultCamera=scene.capture.includes('third-person') ? CAMERA_PROFILES.find((item)=>item.value==='smartphone_rear') : DEFAULTS.camera;
-  const camera=pick(CAMERA_PROFILES,input.camera,captureDefaultCamera||DEFAULTS.camera);
+  const selectedCamera=pick(CAMERA_PROFILES,input.camera,captureDefaultCamera||DEFAULTS.camera);
+  const camera=quality?pick(CAMERA_PROFILES,resolveCameraProfile(scene.capture,selectedCamera.value).resolved,selectedCamera):selectedCamera;
   const ratio=pick(ASPECT_RATIOS,input.aspectRatio,DEFAULTS.aspectRatio);
   const expression=pick(EXPRESSIONS,input.expression,DEFAULTS.expression);
   const realism=pick(REALISM_LEVELS,input.realismLevel,DEFAULTS.realism);
@@ -488,7 +491,6 @@ export function generateImagePrompt(input={}){
   });
   const background=pick(BACKGROUND_ACTIVITY,contextual.backgroundActivity,DEFAULTS.background);
   const lighting=/third-person|mirror/i.test(scene.capture) ? contextual.lighting : contextual.lighting.replace(/Visible phone edges catching the light\.\s*/gi,'');
-  const quality=input.mode===QUALITY_MODE;
   const identity=input.identityReference!==false, saudi=isSaudi(location);
   const qualityContext={captureType:scene.capture,lighting,identityReference:identity,backgroundActivity:contextual.privateContext?'quiet':background.value,jacketPlacement:jacketId?(isWearingJacket?'worn':'held'):'none'};
   const descriptionResolution=quality?resolveQualityText(clean(input.description)||clean(extra?.prompt),qualityContext):{text:clean(input.description)||clean(extra?.prompt),removed:[]};
@@ -651,6 +653,8 @@ export function generateImagePrompt(input={}){
     },validation,realism_validation:realismCheck
   };
   if (quality) {
+    const poseHands=Math.max(0,(scene.capture.includes('third-person')?2:1)-getRemainingHands(requested,scene.capture,'none',poseValue,effectiveHandInteraction));
+    const geometry=buildGeometricScene({sceneType:requested,captureType:scene.capture,camera:selectedCamera.value,aspectRatio:ratio.value,framing:framing.value,cameraDistance:input.cameraDistance,poseCameraDistance:cameraGeometryText,poseValue,poseHands,propHands:heldPropHands+secondaryPropHands,jacketPlacement:result.config.jacket_placement,carSeatRole:resolvedCarSeatRole,lighting,hasBackgroundPeople,body:input.bodyGeometry});
     const removed=[...descriptionResolution.removed,...customResolution.removed];
     const cleanAccessory=guidance.accessories.replace(/^- (?:prop|device): none\.?\s*$/gmi,'');
     const lightText=[lighting || 'Use available light appropriate to the selected place and time.',!['screen-only','flash-only'].includes(classifyPhysicalLight(lighting))?clean(input.lightingNotes):'',physicalLightingGuidance(lighting),'Exposure, ISO and HDR record existing illumination, never create it.'].filter(Boolean).join(' ');
@@ -659,13 +663,13 @@ export function generateImagePrompt(input={}){
       hair:hair ? `Selected hair direction: ${hair}. ${hairDirectionLock(hair)}` : '',
       expression:`Expression: ${expression.prompt}.`,scene:sceneText,description,culture:saudi?`${SAUDI_CULTURAL_DRESS_LOCK} ${SAUDI_SIGNAGE_RULE}`:'',background:backgroundText,
       action:actionText,pose:poseBody,clothing:`${jacketClothing}. ${textileSurfaceGuidance(clothing,{jacketId,jacketPlacement:result.config.jacket_placement})}`,
-      accessories:cleanAccessory,capture:captureRules(scene),camera:geometryRules(scene,camera,effectiveFraming,cameraGeometryText,input.cameraDistance,hasExplicitFraming),
-      lens:resolveLensPhysics({scene:requested,captureType:scene.capture,camera,framing,cameraDistance:input.cameraDistance}),mirror:/mirror/i.test(scene.capture)?mirrorSection:'',lighting:lightText,candid:candidCaptureGuidance(scene.capture),
+      accessories:cleanAccessory,capture:captureRules(scene),camera:geometricCameraPrompt(geometry,{cameraDescription:camera.prompt,angle:cameraGeometryText,framingDescription:hasExplicitFraming?effectiveFraming.prompt:scene.framing}),
+      lens:resolveLensPhysics({scene:requested,captureType:scene.capture,camera,framing:geometry.framing,cameraDistance:geometry.reach?.valid?`${geometry.reach.distance_m} m`:input.cameraDistance}),mirror:/mirror/i.test(scene.capture)?mirrorSection:'',lighting:lightText,candid:candidCaptureGuidance(scene.capture),
       specialNegatives:modernMajlisAnchorEnabled?'Keep the main sofa upholstery plain and smooth, without tufting, contrasting seams, decorative piping, quilted or grid-patterned fabric.':'',user:custom
     },{identityReference:identity});
     const optimizedRealism=validateRealism(optimized.prompt);
     const optimizationWarnings=removed.map(item=>`Removed conflicting instruction (${item.reason}): ${item.text}`);
-    return {...result,mode:QUALITY_MODE,prompt:optimized.prompt,sections:optimized.sections,optimization:{duplicates_removed:optimized.duplicatesRemoved,conflicts_removed:removed,original_words:wordCount(prompt),optimized_words:wordCount(optimized.prompt)},validation:{valid:optimizedRealism.valid,errors:optimizedRealism.errors.map(e=>e.message),warnings:[...contextual.warnings,...optimizationWarnings]},realism_validation:optimizedRealism};
+    return {...result,mode:QUALITY_MODE,prompt:optimized.prompt,sections:optimized.sections,geometry,config:{...result.config,camera:geometry.camera.resolved,framing:geometry.framing,camera_distance_m:geometry.reach?.distance_m??null},optimization:{duplicates_removed:optimized.duplicatesRemoved,conflicts_removed:removed,original_words:wordCount(prompt),optimized_words:wordCount(optimized.prompt)},validation:{valid:optimizedRealism.valid&&geometry.valid,errors:[...optimizedRealism.errors.map(e=>e.message),...geometry.errors],warnings:[...contextual.warnings,...optimizationWarnings,...geometry.warnings,...geometry.repairs.map(r=>`Geometry repair (${r.field}): ${r.from} → ${r.to} (${r.reason})`)]},realism_validation:optimizedRealism};
   }
   if (!isUltraShort(input.mode)) return result;
   const shortPrompt = buildUltraShortPrompt({

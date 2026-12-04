@@ -535,7 +535,7 @@ function setMetrics(a, b, c) {
 function renderAuto(result) {
   latestResult = { type: 'auto', data: result };
   output.value = result.prompt;
-  detailsOutput.textContent = JSON.stringify({ config: result.config, realism_packet: result.realism_packet, optimization: result.optimization, validation: result.validation, realism_validation: result.realism_validation }, null, 2);
+  detailsOutput.textContent = JSON.stringify({ config: result.config, realism_packet: result.realism_packet, optimization: result.optimization, geometry: result.geometry, validation: result.validation, realism_validation: result.realism_validation }, null, 2);
   packetOutput.textContent = JSON.stringify(result, null, 2);
   const valid = result.validation.valid && result.realism_validation.valid;
   setStatus(valid ? 'ready' : 'invalid');

@@ -1,3 +1,4 @@
+import { QUALITY_MODE, resolveQualityText, compileQualityPrompt } from './quality-prompt-compiler.js';
 import { backgroundSurfaceGuidance, textileSurfaceGuidance, unretouchedFaceGuidance, COMPACT_SURFACE_CUES, COSMETIC_BANNED_TERMS } from './surface-realism.js';
 import { classifyPhysicalLight, physicalLightingGuidance, candidCaptureGuidance, compactLightingCue } from './photographic-realism.js';
 import { JACKET_OPTIONS, getJacketPrompt, resolveJacketBaseClothing } from './clothing-config.js';
@@ -487,7 +488,12 @@ export function generateImagePrompt(input={}){
   });
   const background=pick(BACKGROUND_ACTIVITY,contextual.backgroundActivity,DEFAULTS.background);
   const lighting=/third-person|mirror/i.test(scene.capture) ? contextual.lighting : contextual.lighting.replace(/Visible phone edges catching the light\.\s*/gi,'');
-  const description=clean(input.description)||clean(extra?.prompt), custom=clean(input.customConstraints), identity=input.identityReference!==false, saudi=isSaudi(location);
+  const quality=input.mode===QUALITY_MODE;
+  const identity=input.identityReference!==false, saudi=isSaudi(location);
+  const qualityContext={captureType:scene.capture,lighting,identityReference:identity,backgroundActivity:contextual.privateContext?'quiet':background.value,jacketPlacement:jacketId?(isWearingJacket?'worn':'held'):'none'};
+  const descriptionResolution=quality?resolveQualityText(clean(input.description)||clean(extra?.prompt),qualityContext):{text:clean(input.description)||clean(extra?.prompt),removed:[]};
+  const customResolution=quality?resolveQualityText(clean(input.customConstraints),qualityContext):{text:clean(input.customConstraints),removed:[]};
+  const description=descriptionResolution.text, custom=customResolution.text;
   const propLocation=clean(input.locationValue) || clean(input.location);
   const effectiveHandInteraction=handInteractionPrompt ? handInteraction.value : 'none';
   const availableProps=getAvailableProps(requested,scene.capture,propLocation,poseValue,effectiveHandInteraction);
@@ -548,7 +554,10 @@ export function generateImagePrompt(input={}){
     const clutter=BEDROOM_CLUTTER_LEVELS[input.clutterLevel] || BEDROOM_CLUTTER_LEVELS.moderate;
     const bedroomPhysics=[...getBedroomRealismRules(poseValue,scene.capture),...bedroomPhysicsOverrides(poseValue)];
     const bedroomPhysicsText=bedroomPhysics.length ? `BEDROOM PHYSICS / CONTINUITY: ${[...new Set(bedroomPhysics)].join(' ')}` : '';
-    sceneText=`${sceneText} ${anchorText} ROOM CLUTTER: ${clutter} ${bedroomPhysicsText}`.trim();
+    if(quality){
+      const currentLayout=[BEDROOM_REBUILD_ANCHOR.room,BEDROOM_REBUILD_ANCHOR.coordinate_frame,BEDROOM_ANCHOR.door,BEDROOM_REBUILD_ANCHOR.bed,BEDROOM_REBUILD_ANCHOR.wardrobe_mirror,BEDROOM_ANCHOR.dresser,BEDROOM_ANCHOR.curtains,BEDROOM_REBUILD_ANCHOR.rug,BEDROOM_REBUILD_ANCHOR.circulation,'One compact upholstered chair near the BACK curtains, one nightstand with lamp beside the bed, high LEFT-wall split air conditioner, multiple fixed recessed ceiling downlights, dark bag near rear-right storage, scattered footwear, draped garment and charging cable. Keep these positions stable; no duplicate furniture or separate mirror. Dark horizontally channeled headboard and grey cotton bedding; dark wood storage and glossy light-beige tiles.',clutter.replace(/two shoe pairs/gi,'scattered footwear'),...bedroomPhysics.filter(rule=>!/^ROOM SCALE:|^AUTHORITATIVE BEDROOM GEOMETRY:|^REFERENCE ROOM INVENTORY:/i.test(rule))].join(' ');
+      sceneText=`${sceneText} ${currentLayout}`.trim();
+    }else sceneText=`${sceneText} ${anchorText} ROOM CLUTTER: ${clutter} ${bedroomPhysicsText}`.trim();
   }
   // Canonical location values take precedence; free-text location matching
   // supports direct API callers. Explicit traditional identifiers always
@@ -641,6 +650,23 @@ export function generateImagePrompt(input={}){
       saudi_context:saudi,context_warnings:contextWarnings
     },validation,realism_validation:realismCheck
   };
+  if (quality) {
+    const removed=[...descriptionResolution.removed,...customResolution.removed];
+    const cleanAccessory=guidance.accessories.replace(/^- (?:prop|device): none\.?\s*$/gmi,'');
+    const lightText=[lighting || 'Use available light appropriate to the selected place and time.',!['screen-only','flash-only'].includes(classifyPhysicalLight(lighting))?clean(input.lightingNotes):'',physicalLightingGuidance(lighting),'Exposure, ISO and HDR record existing illumination, never create it.'].filter(Boolean).join(' ');
+    const optimized=compileQualityPrompt({
+      goal:`Generate one authentic, photorealistic ${ratio.prompt} smartphone photograph.`,
+      hair:hair ? `Selected hair direction: ${hair}. ${hairDirectionLock(hair)}` : '',
+      expression:`Expression: ${expression.prompt}.`,scene:sceneText,description,culture:saudi?`${SAUDI_CULTURAL_DRESS_LOCK} ${SAUDI_SIGNAGE_RULE}`:'',background:backgroundText,
+      action:actionText,pose:poseBody,clothing:`${jacketClothing}. ${textileSurfaceGuidance(clothing,{jacketId,jacketPlacement:result.config.jacket_placement})}`,
+      accessories:cleanAccessory,capture:captureRules(scene),camera:geometryRules(scene,camera,effectiveFraming,cameraGeometryText,input.cameraDistance,hasExplicitFraming),
+      lens:resolveLensPhysics({scene:requested,captureType:scene.capture,camera,framing,cameraDistance:input.cameraDistance}),mirror:/mirror/i.test(scene.capture)?mirrorSection:'',lighting:lightText,candid:candidCaptureGuidance(scene.capture),
+      specialNegatives:modernMajlisAnchorEnabled?'Keep the main sofa upholstery plain and smooth, without tufting, contrasting seams, decorative piping, quilted or grid-patterned fabric.':'',user:custom
+    },{identityReference:identity});
+    const optimizedRealism=validateRealism(optimized.prompt);
+    const optimizationWarnings=removed.map(item=>`Removed conflicting instruction (${item.reason}): ${item.text}`);
+    return {...result,mode:QUALITY_MODE,prompt:optimized.prompt,sections:optimized.sections,optimization:{duplicates_removed:optimized.duplicatesRemoved,conflicts_removed:removed,original_words:wordCount(prompt),optimized_words:wordCount(optimized.prompt)},validation:{valid:optimizedRealism.valid,errors:optimizedRealism.errors.map(e=>e.message),warnings:[...contextual.warnings,...optimizationWarnings]},realism_validation:optimizedRealism};
+  }
   if (!isUltraShort(input.mode)) return result;
   const shortPrompt = buildUltraShortPrompt({
     identitySubject: input.identitySubject || input.IDENTITY_SUBJECT || [identity ? 'exact reference face, unchanged hairline and hair density' : 'adult subject', jacketId && clothing!==selectedClothing ? 'selected inner garments only' : (clean(input.clothing) || clothingItem?.label), hair, pose, expression.label && expression.value.replace(/-/g, ' ')].filter(Boolean).join(', '),

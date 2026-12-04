@@ -486,7 +486,7 @@ function autoInput() {
     clothing: enrichClothingPrompt(selectedClothingPrompt()),
     jacketId: controls.jacketId?.value || '',
     isWearingJacket: controls.jacketStatus?.value !== 'holding',
-    mode: controls.promptLength?.value || 'full',
+    mode: controls.promptLength?.value || 'quality',
     clothingValue: controls.clothing.value,
     clothingStyling: controls.clothingStyling.value,
     handInteraction: controls.handInteraction.value,
@@ -535,12 +535,12 @@ function setMetrics(a, b, c) {
 function renderAuto(result) {
   latestResult = { type: 'auto', data: result };
   output.value = result.prompt;
-  detailsOutput.textContent = JSON.stringify({ config: result.config, realism_packet: result.realism_packet, validation: result.validation, realism_validation: result.realism_validation }, null, 2);
+  detailsOutput.textContent = JSON.stringify({ config: result.config, realism_packet: result.realism_packet, optimization: result.optimization, validation: result.validation, realism_validation: result.realism_validation }, null, 2);
   packetOutput.textContent = JSON.stringify(result, null, 2);
   const valid = result.validation.valid && result.realism_validation.valid;
   setStatus(valid ? 'ready' : 'invalid');
-  const short = result.mode === 'ultra-short';
-  setMetrics(['الوضع', short ? 'ULTRA-SHORT' : 'AUTO'], [short ? 'الكلمات' : 'الأقسام', String(short ? result.prompt.split(/\s+/).filter(Boolean).length : result.sections.length)], ['التحقق', valid ? 'PASS' : 'FAIL']);
+  const short = result.mode === 'ultra-short', quality = result.mode === 'quality';
+  setMetrics(['الوضع', short ? 'ULTRA-SHORT' : quality ? 'QUALITY' : 'AUTO'], [short || quality ? 'الكلمات' : 'الأقسام', String(short || quality ? result.prompt.split(/\s+/).filter(Boolean).length : result.sections.length)], ['التحقق', valid ? 'PASS' : 'FAIL']);
   enableExports(Boolean(result.prompt));
 }
 
@@ -744,7 +744,7 @@ function resetAll() {
   controls.clothing.value = '';
   if (controls.jacketId) controls.jacketId.value = '';
   if (controls.jacketStatus) { controls.jacketStatus.value = 'wearing'; controls.jacketStatus.disabled = true; }
-  if (controls.promptLength) controls.promptLength.value = 'full';
+  if (controls.promptLength) controls.promptLength.value = 'quality';
   updateClothingCoherenceHint();
   controls.clothingStyling.value = 'default';
   controls.handInteraction.value = 'none';

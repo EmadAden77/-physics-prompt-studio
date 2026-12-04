@@ -229,7 +229,7 @@ function generateCarPrompt() {
     clothing: clothingItem.prompt,
     jacketId: jacketId?.value || '',
     isWearingJacket: jacketStatus?.value !== 'holding',
-    mode: promptLength?.value || 'full',
+    mode: promptLength?.value || 'quality',
     pose: poseItem.prompt,
     angle: angleItem.prompt,
     lighting: lightingItem.prompt,
@@ -339,7 +339,7 @@ function downloadProcessedImage() {
 function resetPromptArea() {
   if (jacketId) jacketId.value = '';
   if (jacketStatus) { jacketStatus.value = 'wearing'; jacketStatus.disabled = true; }
-  if (promptLength) promptLength.value = 'full';
+  if (promptLength) promptLength.value = 'quality';
   request.value = '';
   output.value = '';
   copyPromptButton.disabled = true;

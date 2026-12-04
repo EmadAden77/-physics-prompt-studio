@@ -76,3 +76,14 @@ npm test
 - التعريض وISO وHDR لا تُعامل كمصادر ضوء فيزيائية.
 - مؤثرات العدسة والمعالجة تهدف لمحاكاة سلوك فوتوغرافي معقول، لا للتحايل على كواشف أو أنظمة تصنيف.
 - إضافة دعم لمنصة توليد أخرى مستقبلًا تتطلب قرارًا صريحًا وتغييرًا مقصودًا في Target Lock، وليست fallback تلقائيًا.
+
+
+## Photographic realism — skill-informed prompt rules
+
+The deterministic prompt engine adapts photographic and light-transport principles from the following upstream skills (not installed runtime packages):
+
+- [Photoreal Stills](https://www.skills.sh/runware/runware-skills/photoreal-stills): ordinary candid moments, restrained color, camera-dependent imperfections and anti-plastic appearance.
+- [Photography Director](https://www.skills.sh/immamdouhaboammar/designly/photography-director): optics, color temperature and material-specific light response. Studio rigs and portrait-lens defaults are deliberately excluded.
+- [Three.js Lighting and GI](https://www.skills.sh/scottstts/threejs-awesome-graphics-agent-skills/threejs-lighting-and-gi): consistent sun direction, occluded bounce, practical emitters and reflections. No Three.js dependency or renderer is added.
+
+`core/photographic-realism.js` classifies the resolved lighting description and generates context-specific rules. Full prompts retain 23 sections; ultra-short prompts reserve an atomic lighting cue alongside realism and jacket clauses within the 80-word cap. These are prompt instructions, not a numerical light simulation or guaranteed generated-image quality.

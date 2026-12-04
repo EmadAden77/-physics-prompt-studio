@@ -1,3 +1,4 @@
+import { classifyPhysicalLight, physicalLightingGuidance, candidCaptureGuidance, compactLightingCue } from './photographic-realism.js';
 import { JACKET_OPTIONS, getJacketPrompt, resolveJacketBaseClothing } from './clothing-config.js';
 import { buildRealismPacket, renderRealismGuidance, BACKGROUND_CASUAL_CLOTHING, CANDID_BACKGROUND_BEHAVIOR, detectBackgroundPeople, enforceBackgroundRealism, validateRealism as validateBackgroundRealism } from './realistic-image-generator.js';
 import { baseSceneTypeFor, sceneMeta } from './scene-type-expansion.js';
@@ -259,10 +260,10 @@ function backgroundElements(background,contextual,saudi){
 }
 function lightingRules(lighting,notes,realismLevel){
   const selected = clean(lighting) || 'Use lighting appropriate to the chosen time and location, produced only by physically plausible visible or inferable sources.';
-  const exclusivePhoneLight = /no other light sources visible in frame/i.test(selected);
+  const exclusivePhoneLight = /no other light sources visible in frame/i.test(selected) || ['screen-only','flash-only'].includes(classifyPhysicalLight(selected));
   const note = clean(notes) && !exclusivePhoneLight ? ` Additional lighting direction: ${clean(notes)}.` : '';
   const raw = realismLevel === 'raw' ? ' Deliberately underexposed in midtones and shadows. Accept visible noise in shadow regions. Do not lift shadows with HDR. Slight motion blur from handheld capture is acceptable. White balance may be slightly off-neutral.' : '';
-  return `${selected}${note} Physical illumination alone determines which surfaces receive light, shadow direction and softness, highlights, reflections, material brightness and local contrast. Exposure, ISO, HDR, tone mapping and noise reduction may only reveal or process captured signal; they must never create illumination that no physical source provides. Respect realistic falloff for nearby weak lights, occlusion, bounce light, practical fixture direction and realistic background falloff.${raw}`;
+  return `${selected}${note} Physical illumination alone determines which surfaces receive light, shadow direction and softness, highlights, reflections, material brightness and local contrast. Exposure, ISO, HDR, tone mapping and noise reduction may only reveal or process captured signal; they must never create illumination that no physical source provides. Respect realistic falloff for nearby weak lights, occlusion, bounce light, practical fixture direction and realistic background falloff. ${physicalLightingGuidance(selected)}${raw}`;
 }
 const METADATA_EXPOSURE=Object.freeze({
   midday:'approx. ISO 50-100, approx. 1/500-1/1000s',golden:'approx. ISO 100-200, approx. 1/250-1/500s',soft_day:'approx. ISO 100-250, approx. 1/125-1/250s',window_day:'approx. ISO 100-320, approx. 1/100-1/200s',
@@ -400,8 +401,11 @@ export function buildUltraShortPrompt(input = {}) {
   const required = requiredRealism(hasPeople, input.captureType);
   const jacketPrompt = getJacketPrompt(input.jacketId, input.isWearingJacket !== false, input.canHoldJacket !== false);
   if (jacketPrompt) required.push(jacketPrompt);
+  required.push(compactLightingCue(sections.LIGHTING_ATMOSPHERE));
   if (!hasPeople && (input.hasBackgroundPeople === false || input.backgroundActivity === 'quiet')) required.push('no background people');
-  const parts = [sections.IDENTITY_SUBJECT, scene, sections.LIGHTING_ATMOSPHERE, sections.CAMERA_LENS, sections.USER_CONSTRAINTS];
+  const lightProfile = classifyPhysicalLight(sections.LIGHTING_ATMOSPHERE);
+  const lightDetail = ['screen-only','flash-only'].includes(lightProfile) ? '' : sections.LIGHTING_ATMOSPHERE;
+  const parts = [sections.IDENTITY_SUBJECT, scene, lightDetail, sections.CAMERA_LENS, sections.USER_CONSTRAINTS];
   const prompt = compactWithReserved(parts, required, 80);
   validateBackgroundRealism(prompt);
   return prompt;
@@ -480,7 +484,7 @@ export function generateImagePrompt(input={}){
     lighting:clean(input.lighting)
   });
   const background=pick(BACKGROUND_ACTIVITY,contextual.backgroundActivity,DEFAULTS.background);
-  const lighting=contextual.lighting;
+  const lighting=/third-person|mirror/i.test(scene.capture) ? contextual.lighting : contextual.lighting.replace(/Visible phone edges catching the light\.\s*/gi,'');
   const description=clean(input.description)||clean(extra?.prompt), custom=clean(input.customConstraints), identity=input.identityReference!==false, saudi=isSaudi(location);
   const propLocation=clean(input.locationValue) || clean(input.location);
   const effectiveHandInteraction=handInteractionPrompt ? handInteraction.value : 'none';
@@ -514,7 +518,7 @@ export function generateImagePrompt(input={}){
   const guidance=renderRealismGuidance(packet);
   const hasBackgroundPeople=packet.background.elements.some((item)=>/background people/i.test(item));
   const backgroundText=hasBackgroundPeople ? `${guidance.background}\n${BACKGROUND_HUMAN_INTEGRITY_RULE}` : guidance.background;
-  const actionText=guidance.action.replace(/\s+The subject must look occupied by a real moment, not frozen into a generic pose\.$/,'');
+  const actionText=guidance.action.replace(/\s+The subject must look occupied by a real moment, not frozen into a generic pose\.$/,'') + ' ' + candidCaptureGuidance(scene.capture);
   const productText=/^No product is featured\./i.test(guidance.product) ? 'No product is featured.' : guidance.product;
   const captureLower=scene.capture.toLowerCase();
   const mirrorSection=/mirror selfie/i.test(captureLower)
@@ -610,7 +614,7 @@ export function generateImagePrompt(input={}){
     section('CAMERA GEOMETRY',geometryRules(scene,camera,effectiveFraming,cameraGeometryText,input.cameraDistance,hasExplicitFraming)), section('PHYSICAL LIGHTING',lightingRules(lighting,input.lightingNotes,realism.value)),
     section('MIRROR RULES',mirrorSection), section('PRODUCT INTEGRATION',productText),
     section('PHYSICAL / MATERIAL REALISM',`${realism.prompt}. Enforce correct human anatomy; realistic neck, shoulder, arm, hand and finger structure; natural weight distribution; correct support and contact deformation; coherent gravity; realistic cloth drape and seam tension; material-specific reflectance; physically consistent reflections; and scene-specific scale.`),
-    section('SMARTPHONE IMAGE BEHAVIOR','Use broad smartphone focus, restrained computational sharpening, realistic local contrast, modest dynamic range, plausible white balance, mild sensor/noise-reduction texture in darker areas, and natural clipping of strong practical lights when appropriate. Do not cosmetically equalize illumination across the face; if practical sources leave one side darker, retain physically plausible shadow depth, local noise and mixed white-balance differences instead of inventing frontal fill.'),
+    section('SMARTPHONE IMAGE BEHAVIOR','Use broad smartphone focus, restrained computational sharpening, realistic local contrast, modest dynamic range, plausible white balance, mild sensor/noise-reduction texture in darker areas, and natural clipping of strong practical lights when appropriate. Preserve scene-dependent detail, restrained true-to-life color, and small motion softness only when exposure and movement justify it; do not add film grain or synthetic blur as decoration. Do not cosmetically equalize illumination across the face; if practical sources leave one side darker, retain physically plausible shadow depth, local noise and mixed white-balance differences instead of inventing frontal fill.'),
     section('LENS_PHYSICS',resolveLensPhysics({ scene:requested, captureType:scene.capture, camera, framing, cameraDistance:input.cameraDistance })),
     section('BIOLOGICAL_MICRO_REALISM','BIOLOGICAL MICRO-REALISM (mandatory, apply only where resolvable): Preserve visible skin pores with non-uniform spatial distribution. Preserve fine vellus facial hair where the visible cheek, temple or jaw region is close enough and lit enough to register such detail. Preserve a small number of naturally stray hairs ONLY in directions consistent with the selected hairstyle direction. Do not place stray hairs contradicting the selected direction. Preserve source-consistent corneal reflections showing the actual scene. Preserve slight natural asymmetry in eyebrows, eyelids and jawline. Preserve individual CLOTHING fibers only where genuinely resolvable at the captured distance. Do not force visible fibers, thread grids, slub texture, or weave patterns onto smooth upholstery or other materials whose surface specification explicitly forbids visible weave. Do not beautify, smooth, symmetrize or sterilize. If a region is cropped, occluded, too dark, too soft, too distant or out of focus, do not invent micro-detail merely to satisfy this section.'),
     section('CAMERA_METADATA_HINT',resolveCameraMetadata(camera,lighting,input.lightingValue)),

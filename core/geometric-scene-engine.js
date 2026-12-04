@@ -111,7 +111,7 @@ export function buildGeometricScene(input={}){
   const errors=[];
   if(reach&&!reach.valid)errors.push(reach.reason);
   if(remaining<0)errors.push('Allocated hands exceed the capture hand budget.');
-  return {version:'2.0',valid:errors.length===0,kind,camera,projection,reach,graph,hands:{camera:2-budget,pose:poseHands,props:propHands,jacket:jacketHands,free:remaining},seat,lighting:{profile:light,exclusive,source_description:input.lighting||null},framing:reach?.framing_resolved||input.framing||'chest_up',repairs,warnings,errors,limitations:['Approximate geometry from selected controls; no reference-image measurement, full-body IK, mesh collision or light transport simulation.']};
+  return {version:'2.0',valid:errors.length===0,kind,camera,projection,reach,camera_distance_m:kind==='direct-selfie'?(reach?.distance_m??null):(explicit?.mid_m??null),graph,hands:{camera:2-budget,pose:poseHands,props:propHands,jacket:jacketHands,free:remaining},seat,lighting:{profile:light,exclusive,source_description:input.lighting||null},framing:reach?.framing_resolved||input.framing||'chest_up',repairs,warnings,errors,limitations:['Approximate geometry from selected controls; no reference-image measurement, full-body IK, mesh collision or light transport simulation.']};
 }
 
 const FRAME_LABELS={close:'close face framing',chest_up:'chest-up framing',waist_up:'waist-up framing',three_quarter:'three-quarter framing',full_body:'full-body framing with ground contact'};
@@ -123,5 +123,6 @@ export function geometricCameraPrompt(plan,{cameraDescription='',angle='',framin
   const reach=plan.reach?.valid?'Hold the phone at a plausible eye-to-camera distance of about '+Math.round(plan.reach.distance_m*100)+' cm, within natural arm reach; the elbow stays naturally bent and the phone-bearing hand is outside the direct image.':'';
   const mirror=plan.kind==='mirror'?'Show the rear-camera handset only in the physically valid reflection; apparent depth follows the reflected optical path, not the direct arm distance.':'';
   const other=plan.kind==='third-person'?'Use an independent photographer viewpoint with no selfie arm.':'';
-  return [cameraDescription,frame,cleanAngle,reach,mirror,other].filter(Boolean).join('. ');
+  const distance=plan.kind==='third-person'&&plan.camera_distance_m?'Camera-to-subject distance approximately '+plan.camera_distance_m+' m; do not alter perspective by digital zoom.':plan.kind==='mirror'&&plan.camera_distance_m?'Keep the requested physical camera-to-subject distance approximately '+plan.camera_distance_m+' m distinct from the longer reflected optical path.':'';
+  return [cameraDescription,frame,cleanAngle,reach,mirror,other,distance].filter(Boolean).join('. ');
 }

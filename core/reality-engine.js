@@ -55,8 +55,13 @@ function selectPose(input,scene,kind,repairs){
 }
 function hairText(hair,identity){
   if(!hair)return 'Keep the hair naturally arranged.';
-  const h=hair.toLowerCase();
-  const direction=/\bforward\b|onto the forehead/.test(h)?'Let the selected front strands visibly fall onto the upper forehead; do not sweep them backward.':/\bbackward\b|slicked back/.test(h)?'Keep the forehead clear with the selected backward strand flow.':/\bparted\b|\bparting\b/.test(h)?'Keep the selected part and strand flow.':'Keep the selected natural strand direction.';
+  const h=hair.toLowerCase(), id=by(HAIR_STYLES,hair)?.value||'';
+  // Catalog identity is authoritative; free text is read from its affirmative opening clause.
+  const opening=h.split(/[.!;]|\b(?:no|not|never|without|do not)\b/i)[0];
+  const isBack=/^hair-(?:back-|slicked-back|damp-slicked|tied-back|half-tied)/.test(id)||(!id&&/\bbackward\b|slicked back/.test(opening));
+  const isForward=/^hair-forward-/.test(id)||(!id&&/\bforward\b|onto the forehead/.test(opening));
+  const isPart=/^hair-(?:side-|deep-side|center-)/.test(id)||(!id&&/\bparted\b|\bparting\b/.test(opening));
+  const direction=isBack?'Keep the selected backward strand flow and natural hairline visibility.':isForward?'Maintain the selected forward strand direction and its specified lift or fall; never add hair mass.':isPart?'Keep the selected part and strand flow.':'Keep the selected natural strand direction.';
   return join([hair,direction,identity?'Change direction only, not the original hair mass, density, curl pattern or length.':'Keep baseline hair mass, density, curl pattern and length stable.']);
 }
 function roomDescription(state){
@@ -173,7 +178,8 @@ export function generateRealityPrompt(input={},catalogs){
   if(exclusive&&clean(input.lightingNotes))removed.push({field:'lightingNotes',text:clean(input.lightingNotes),reason:'exclusive source takes precedence'});
   const hair=textOf(HAIR_STYLES,input.hairStyle);
   const rawAngle=resolveCameraAngle({sceneType:scene.value,requestedSceneType:requested,captureType:scene.capture,pose:pose.value||pose.text,angle:input.angle,seed:input.seed,time:input.time});
-  const angle=requested.startsWith('bedroom_')?bedroomCameraOverride(pose.value,rawAngle):rawAngle;
+  let angle=requested.startsWith('bedroom_')?bedroomCameraOverride(pose.value,rawAngle):rawAngle;
+  if(pose.seat==='passenger') angle=angle.replace(/driver-held/gi,'subject-held').replace(/steering-wheel perspective/gi,'passenger-side cabin perspective').replace(/dashboard and steering-wheel geometry/gi,'dashboard and passenger-side cabin geometry');
   const camera=clean(input.camera)||(kind==='direct-selfie'?'xiaomi15_front':'smartphone_rear');
   const frame=by(catalogs.framings,input.framing)?.value||(kind==='third-person'&&requested==='full_body_third_person'?'full_body':'chest_up');
   const geometry=buildGeometricScene({sceneType:requested,captureType:scene.capture,camera,aspectRatio:ratio.value,framing:frame,cameraDistance:input.cameraDistance,poseCameraDistance:angle,poseValue:pose.value,poseHands,propHands:props.reduce((a,p)=>a+p.hands,0),jacketPlacement:placement,carSeatRole:pose.seat,lighting,hasBackgroundPeople:background.count>0,body:input.bodyGeometry});
@@ -194,7 +200,7 @@ export function generateRealityPrompt(input={},catalogs){
   // The compatibility packet is an export only. It is not fed back into the compiler.
   packet.accessories.prop=props.length?props.map(p=>p.text).join(' '):'none';
   return {schema_version:'3.0.0',engine_version:REALITY_ENGINE_VERSION,mode:'quality',prompt:compiled.prompt,sections:compiled.sections,scene_state:state,geometry,realism_packet:packet,
-    config:{requested_scene_type:requested,scene_type:scene.value,capture_type:scene.capture,camera:geometry.camera.resolved,aspect_ratio:ratio.value,expression:clean(input.expression),background_activity:background.activity,background_activity_allowed:[...contextual.backgroundActivityAllowed],realism_level:state.realism,framing:geometry.framing,identity_reference:identity,location,clothing:join([clothing.base,clothing.outer]),jacket_id:jacketId,is_wearing_jacket:jacketId?wearing:null,jacket_placement:placement,hair_style:hair,pose:pose.text,pose_value:pose.value,held_prop:props.find(p=>p.field==='heldProp')?.id||'none',secondary_prop:props.find(p=>p.field==='secondaryProp')?.id||'none',angle,angle_locked_by_pose:!!getPoseCameraHint(pose.value),lighting,lighting_notes:notes,description,custom_constraints:custom,saudi_context:saudi,camera_distance_m:geometry.reach?.distance_m??null,context_warnings:warnings},
+    config:{requested_scene_type:requested,scene_type:scene.value,capture_type:scene.capture,camera:geometry.camera.resolved,aspect_ratio:ratio.value,expression:clean(input.expression),background_activity:background.activity,background_activity_allowed:[...contextual.backgroundActivityAllowed],realism_level:state.realism,framing:geometry.framing,identity_reference:identity,location,clothing:join([clothing.base,clothing.outer]),jacket_id:jacketId,is_wearing_jacket:jacketId?wearing:null,jacket_placement:placement,hair_style:hair,pose:pose.text,pose_value:pose.value,held_prop:props.find(p=>p.field==='heldProp')?.id||'none',secondary_prop:props.find(p=>p.field==='secondaryProp')?.id||'none',angle,angle_locked_by_pose:!!getPoseCameraHint(pose.value),lighting,lighting_notes:notes,description,custom_constraints:custom,saudi_context:saudi,camera_distance_m:geometry.camera_distance_m,context_warnings:warnings},
     optimization:{duplicates_removed:compiled.duplicatesRemoved,conflicts_removed:removed,geometry_repairs:repairs,optimized_words:words(compiled.prompt)},
     validation:{valid:errors.length===0,errors,warnings:[...warnings,...repairs.map(r=>'Geometry repair ('+r.field+'): '+r.from+' → '+r.to+' ('+r.reason+')'),...removed.map(r=>'Removed conflicting instruction ('+r.reason+'): '+r.text)]},realism_validation:{valid:errors.length===0,errors:errors.map(message=>({message})),warnings:[]}};
 }

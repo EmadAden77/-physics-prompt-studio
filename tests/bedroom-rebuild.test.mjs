@@ -40,9 +40,9 @@ test('reference layout corrects legacy wall placement and ceiling inventory', ()
   assert.match(prompt, /chair positioned near the BACK curtains slightly right of center/i);
   assert.match(prompt, /multiple small recessed circular downlights/i);
   assert.match(prompt, /rather than a fixed six-light grid/i);
-  assert.match(prompt, /placing the air conditioner on the FRONT wall/i);
-  assert.match(prompt, /the chair on the FRONT wall/i);
-  assert.match(prompt, /treat that legacy wording as obsolete/i);
+  assert.doesNotMatch(prompt, /air conditioner (?:is )?fixed high on the FRONT wall/i);
+  assert.doesNotMatch(prompt, /chair is fixed against the FRONT wall/i);
+  assert.doesNotMatch(prompt, /Six recessed ceiling spotlights are arranged|fixed two-by-three grid|160 x 200 cm/i);
 });
 
 test('right-wall storage preserves reflective panels plus open hanging and drawer sections', () => {

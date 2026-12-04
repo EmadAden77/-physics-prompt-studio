@@ -56,3 +56,22 @@ test('V3 quiet background is not populated by generic profile defaults',()=>{
   assert.match(r.prompt,/No other people appear/);
   assert.doesNotMatch(r.prompt,/ordinary mismatched casual clothes/);
 });
+
+
+test('V3 selected hair direction cannot be inverted by a negative clause',()=>{
+  for(const hairStyle of ['hair-back-separated','hair-back-natural','hair-side-part-left','hair-messy-natural']){
+    const r=v3({hairStyle});
+    assert.doesNotMatch(r.prompt,/Maintain the selected forward strand direction/i,hairStyle);
+  }
+  assert.match(v3({hairStyle:'hair-forward-natural'}).prompt,/Maintain the selected forward strand direction/i);
+});
+test('V3 passenger angle cannot inherit driver-side steering geometry',()=>{
+  const r=v3({sceneType:'inside_car_passenger_selfie',angle:'driver_eye_level'});
+  assert.equal(r.geometry.seat,'front-right');
+  assert.doesNotMatch(r.prompt,/driver-held|steering-wheel perspective/i);
+});
+test('V3 preserves explicit third-person distance rather than a default selfie distance',()=>{
+  const r=v3({sceneType:'third_person_portrait',cameraDistance:'2 m'});
+  assert.equal(r.config.camera_distance_m,2);
+  assert.match(r.prompt,/Camera-to-subject distance approximately 2 m/i);
+});
